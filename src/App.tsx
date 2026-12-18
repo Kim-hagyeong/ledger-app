@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import type { Session } from '@supabase/supabase-js'
+import { isSupabaseConfigured, supabase } from './lib/supabase'
 import './App.css'
 
 type TransactionType = 'income' | 'expense'
@@ -11,6 +13,16 @@ type Transaction = {
   date: string
   type: TransactionType
 }
+type TransactionRow = Omit<Transaction, 'amount' | 'type'> & { amount: number | string; type: string }
+
+function toTransaction(row: TransactionRow): Transaction {
+  return {
+    ...row,
+    amount: Number(row.amount),
+    type: row.type === 'income' ? 'income' : 'expense',
+  }
+}
+
 type IconName =
   | 'grid'
   | 'receipt'
@@ -33,69 +45,42 @@ type IconName =
   | 'briefcase'
   | 'gift'
 
-const STORAGE_KEY = 'haru-ledger-transactions'
+const LEGACY_STORAGE_KEY = 'haru-ledger-transactions'
 const expenseCategories = ['식비', '생활', '교통', '건강', '쇼핑', '문화', '기타']
 const incomeCategories = ['급여', '용돈', '부수입', '기타']
+
+function isStoredTransaction(value: unknown): value is Transaction {
+  if (typeof value !== 'object' || value === null) return false
+  const transaction = value as Record<string, unknown>
+  return (
+    typeof transaction.id === 'string' &&
+    typeof transaction.title === 'string' &&
+    typeof transaction.category === 'string' &&
+    typeof transaction.amount === 'number' &&
+    typeof transaction.date === 'string' &&
+    (transaction.type === 'income' || transaction.type === 'expense')
+  )
+}
+
+function loadLegacyTransactions(): { transactions: Transaction[]; error: string } {
+  try {
+    const saved = localStorage.getItem(LEGACY_STORAGE_KEY)
+    if (!saved) return { transactions: [], error: '' }
+    const parsed: unknown = JSON.parse(saved)
+    if (Array.isArray(parsed) && parsed.every(isStoredTransaction)) {
+      return { transactions: parsed, error: '' }
+    }
+    return { transactions: [], error: '기존 브라우저 내역 형식을 확인할 수 없어 자동 가져오기를 할 수 없어요.' }
+  } catch {
+    return { transactions: [], error: '기존 브라우저 내역을 읽을 수 없어 자동 가져오기를 할 수 없어요.' }
+  }
+}
 
 function localDate(date: Date) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
   const day = String(date.getDate()).padStart(2, '0')
   return `${year}-${month}-${day}`
-}
-
-function createSampleTransactions(): Transaction[] {
-  const today = new Date()
-  const dateOn = (day: number) => localDate(new Date(today.getFullYear(), today.getMonth(), day))
-  const daysInMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
-  const safeDay = (day: number) => Math.min(day, daysInMonth)
-
-  const samples: Transaction[] = [
-    { id: 'sample-1', title: '월급', category: '급여', amount: 3_200_000, date: dateOn(safeDay(1)), type: 'income' },
-    { id: 'sample-2', title: '점심 식사', category: '식비', amount: 12_000, date: dateOn(safeDay(2)), type: 'expense' },
-    { id: 'sample-3', title: '카페 라운지', category: '식비', amount: 5_500, date: dateOn(safeDay(3)), type: 'expense' },
-    { id: 'sample-4', title: '교통카드 충전', category: '교통', amount: 50_000, date: dateOn(safeDay(5)), type: 'expense' },
-    { id: 'sample-5', title: '장보기', category: '생활', amount: 68_400, date: dateOn(safeDay(7)), type: 'expense' },
-    { id: 'sample-6', title: '프로젝트 외주', category: '부수입', amount: 350_000, date: dateOn(safeDay(9)), type: 'income' },
-    { id: 'sample-7', title: '필라테스', category: '건강', amount: 120_000, date: dateOn(safeDay(11)), type: 'expense' },
-    { id: 'sample-8', title: '책 구매', category: '문화', amount: 18_000, date: dateOn(safeDay(13)), type: 'expense' },
-    { id: 'sample-9', title: '주말 브런치', category: '식비', amount: 32_000, date: dateOn(safeDay(15)), type: 'expense' },
-    { id: 'sample-10', title: '온라인 쇼핑', category: '쇼핑', amount: 45_900, date: dateOn(safeDay(17)), type: 'expense' },
-    { id: 'sample-11', title: '넷플릭스', category: '문화', amount: 17_000, date: dateOn(safeDay(19)), type: 'expense' },
-    { id: 'sample-12', title: '저녁 식사', category: '식비', amount: 24_000, date: dateOn(safeDay(21)), type: 'expense' },
-  ]
-  return samples.filter((transaction) => Number(transaction.date.slice(-2)) <= today.getDate())
-}
-
-function loadTransactions(): { transactions: Transaction[]; error: string } {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY)
-    if (!saved) return { transactions: createSampleTransactions(), error: '' }
-    const parsed: unknown = JSON.parse(saved)
-    if (
-      Array.isArray(parsed) &&
-      parsed.every(
-        (item) =>
-          typeof item.id === 'string' &&
-          typeof item.title === 'string' &&
-          typeof item.category === 'string' &&
-          typeof item.amount === 'number' &&
-          typeof item.date === 'string' &&
-          (item.type === 'income' || item.type === 'expense'),
-      )
-    ) {
-      return { transactions: parsed, error: '' }
-    }
-    return {
-      transactions: createSampleTransactions(),
-      error: '저장된 내역을 읽을 수 없어 예시 내역으로 표시하고 있어요.',
-    }
-  } catch {
-    return {
-      transactions: createSampleTransactions(),
-      error: '브라우저에서 저장된 내역을 읽을 수 없어 예시 내역으로 표시하고 있어요.',
-    }
-  }
 }
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -158,6 +143,102 @@ function categoryIcon(category: string): IconName {
   if (category === '급여' || category === '부수입') return 'briefcase'
   if (category === '용돈') return 'gift'
   return 'receipt'
+}
+
+function AuthPage({ initialError }: { initialError: string }) {
+  const [isSignUp, setIsSignUp] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+
+  async function submitAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase) {
+      setError('Supabase 설정을 먼저 완료해 주세요.')
+      return
+    }
+
+    const formData = new FormData(event.currentTarget)
+    const email = String(formData.get('email')).trim()
+    const password = String(formData.get('password'))
+    const displayName = String(formData.get('name') ?? '').trim()
+    setError('')
+    setNotice('')
+    setIsSubmitting(true)
+
+    try {
+      const { data, error: authError } = isSignUp
+        ? await supabase.auth.signUp({
+            email,
+            password,
+            options: { data: { display_name: displayName } },
+          })
+        : await supabase.auth.signInWithPassword({ email, password })
+
+      if (authError) {
+        setError(authError.message)
+      } else if (isSignUp && !data.session) {
+        setNotice('가입 확인 메일을 보냈어요. 메일의 링크를 눌러 인증을 완료해 주세요.')
+      }
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : '인증 요청에 실패했어요.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  function changeMode() {
+    setIsSignUp((current) => !current)
+    setError('')
+    setNotice('')
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <Link className="brand auth-brand" to="/" aria-label="하루 가계부">
+          <span className="brand-mark"><Icon name="wallet" size={21} /></span>
+          <span>하루<span className="brand-light">가계부</span></span>
+        </Link>
+        <p className="eyebrow">YOUR PERSONAL LEDGER</p>
+        <h1>{isSignUp ? '나만의 가계부를 시작해요' : '다시 오셨네요'}</h1>
+        <p className="auth-description">로그인하면 내 수입과 지출을 안전하게 관리할 수 있어요.</p>
+
+        {!isSupabaseConfigured && (
+          <p className="auth-alert" role="alert">
+            Supabase 설정이 필요해요. 프로젝트 루트에 <code>.env.local</code>을 만들고 안내된 환경 변수를 입력해 주세요.
+          </p>
+        )}
+        {(error || initialError) && <p className="auth-alert" role="alert">{error || initialError}</p>}
+        {notice && <p className="auth-notice" role="status">{notice}</p>}
+
+        <form className="auth-form" onSubmit={submitAuth}>
+          {isSignUp && (
+            <label className="form-label">
+              이름
+              <input name="name" type="text" autoComplete="name" placeholder="이름을 입력해 주세요" required maxLength={40} />
+            </label>
+          )}
+          <label className="form-label">
+            이메일
+            <input name="email" type="email" autoComplete="email" placeholder="you@example.com" required />
+          </label>
+          <label className="form-label">
+            비밀번호
+            <input name="password" type="password" autoComplete={isSignUp ? 'new-password' : 'current-password'} placeholder={isSignUp ? '8자 이상 입력해 주세요' : '비밀번호를 입력해 주세요'} required minLength={isSignUp ? 8 : undefined} />
+          </label>
+          <button className="primary-button auth-submit" type="submit" disabled={!isSupabaseConfigured || isSubmitting}>
+            {isSubmitting ? '확인 중...' : isSignUp ? '회원가입' : '로그인'}
+          </button>
+        </form>
+
+        <p className="auth-switch">
+          {isSignUp ? '이미 계정이 있나요?' : '처음 방문하셨나요?'}
+          <button type="button" onClick={changeMode}>{isSignUp ? '로그인' : '회원가입'}</button>
+        </p>
+      </section>
+    </main>
+  )
 }
 
 type WeeklyTotal = { label: string; income: number; expense: number }
@@ -521,23 +602,101 @@ function InsightsPage({
 }
 
 function App() {
-  const [initialData] = useState(loadTransactions)
-  const [transactions, setTransactions] = useState<Transaction[]>(initialData.transactions)
+  const [session, setSession] = useState<Session | null>(null)
+  const [authLoading, setAuthLoading] = useState(isSupabaseConfigured)
+  const [authError, setAuthError] = useState('')
+  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [legacyTransactions, setLegacyTransactions] = useState<Transaction[]>([])
+  const [isImportingLegacy, setIsImportingLegacy] = useState(false)
+  const [transactionsLoading, setTransactionsLoading] = useState(true)
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
   const [isModalOpen, setIsModalOpen] = useState(false)
-  const [storageError, setStorageError] = useState(initialData.error)
-  const [hasChanged, setHasChanged] = useState(false)
+  const [storageError, setStorageError] = useState('')
   const [newType, setNewType] = useState<TransactionType>('expense')
   const [today] = useState(() => localDate(new Date()))
+  const userId = session?.user.id
 
   useEffect(() => {
-    if (!hasChanged) return
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(transactions))
-    } catch {
-      window.setTimeout(() => setStorageError('브라우저 저장 공간에 접근할 수 없어 변경 사항이 저장되지 않았어요.'), 0)
+    if (!supabase) return
+
+    let active = true
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!active) return
+      setSession(nextSession)
+      setAuthError('')
+      setStorageError('')
+      setAuthLoading(false)
+      setTransactionsLoading(Boolean(nextSession))
+    })
+
+    void supabase.auth.getSession()
+      .then(({ data, error }) => {
+        if (!active) return
+        if (error) setAuthError(`로그인 상태를 확인하지 못했어요: ${error.message}`)
+        setSession(data.session)
+        setAuthLoading(false)
+        setTransactionsLoading(Boolean(data.session))
+      })
+      .catch((error: unknown) => {
+        if (!active) return
+        setAuthError(error instanceof Error ? error.message : '로그인 상태를 확인하지 못했어요.')
+        setAuthLoading(false)
+      })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
     }
-  }, [transactions, hasChanged])
+  }, [])
+
+  useEffect(() => {
+    if (!userId || !supabase) return
+    const client = supabase
+
+    let active = true
+
+    async function loadUserTransactions() {
+      try {
+        const { data, error } = await client
+          .from('transactions')
+          .select('id, title, category, amount, date, type')
+          .eq('user_id', userId)
+          .order('date', { ascending: false })
+
+        if (error) {
+          if (active) {
+            setLegacyTransactions([])
+            setStorageError(`내역을 불러오지 못했어요: ${error.message}`)
+          }
+          return
+        }
+
+        if (active) {
+          const userTransactions = (data ?? []).map(toTransaction)
+          setTransactions(userTransactions)
+          if (userTransactions.length === 0) {
+            const legacy = loadLegacyTransactions()
+            setLegacyTransactions(legacy.transactions)
+            if (legacy.error) setStorageError(legacy.error)
+          } else {
+            setLegacyTransactions([])
+          }
+        }
+      } catch (error) {
+        if (active) {
+          setLegacyTransactions([])
+          setStorageError(error instanceof Error ? `내역을 불러오지 못했어요: ${error.message}` : '내역을 불러오지 못했어요.')
+        }
+      } finally {
+        if (active) setTransactionsLoading(false)
+      }
+    }
+
+    void loadUserTransactions()
+    return () => {
+      active = false
+    }
+  }, [userId])
 
   const monthKey = `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, '0')}`
   const monthTransactions = useMemo(
@@ -590,31 +749,138 @@ function App() {
     const formData = new FormData(event.currentTarget)
     const amount = Number(formData.get('amount'))
     const title = String(formData.get('title')).trim()
-    if (!title || !Number.isFinite(amount) || amount <= 0) return
+    if (!title || !Number.isFinite(amount) || amount <= 0 || !userId || !supabase) return
+    const client = supabase
 
-    const transaction: Transaction = {
-      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      title,
-      category: String(formData.get('category')),
-      amount,
-      date: String(formData.get('date')),
-      type: newType,
-    }
-    setTransactions((current) => [transaction, ...current])
-    setHasChanged(true)
-    setStorageError('')
-    setMonth(new Date(`${transaction.date}T00:00:00`))
-    setIsModalOpen(false)
+    const category = String(formData.get('category'))
+    const date = String(formData.get('date'))
+    void (async () => {
+      try {
+        const { data, error } = await client
+          .from('transactions')
+          .insert({ user_id: userId, title, category, amount, date, type: newType })
+          .select('id, title, category, amount, date, type')
+          .single()
+
+        if (error) {
+          setStorageError(`내역을 저장하지 못했어요: ${error.message}`)
+          return
+        }
+
+        const transaction = toTransaction(data)
+        setTransactions((current) => [transaction, ...current])
+        setStorageError('')
+        setMonth(new Date(`${transaction.date}T00:00:00`))
+        setIsModalOpen(false)
+      } catch (error) {
+        setStorageError(error instanceof Error ? `내역을 저장하지 못했어요: ${error.message}` : '내역을 저장하지 못했어요.')
+      }
+    })()
   }
 
   function deleteTransaction(id: string) {
-    setHasChanged(true)
-    setStorageError('')
-    setTransactions((current) => current.filter((transaction) => transaction.id !== id))
+    if (!userId || !supabase) return
+    const client = supabase
+    void (async () => {
+      try {
+        const { error } = await client
+          .from('transactions')
+          .delete()
+          .eq('id', id)
+          .eq('user_id', userId)
+
+        if (error) {
+          setStorageError(`내역을 삭제하지 못했어요: ${error.message}`)
+          return
+        }
+
+        setTransactions((current) => current.filter((transaction) => transaction.id !== id))
+        setStorageError('')
+      } catch (error) {
+        setStorageError(error instanceof Error ? `내역을 삭제하지 못했어요: ${error.message}` : '내역을 삭제하지 못했어요.')
+      }
+    })()
   }
+
+  function importLegacyTransactions() {
+    if (!userId || !supabase || legacyTransactions.length === 0 || isImportingLegacy) return
+    const client = supabase
+    const rows = legacyTransactions.map(({ title, category, amount, date, type }) => ({
+      user_id: userId,
+      title,
+      category,
+      amount,
+      date,
+      type,
+    }))
+    setIsImportingLegacy(true)
+
+    void (async () => {
+      try {
+        const { data, error } = await client
+          .from('transactions')
+          .insert(rows)
+          .select('id, title, category, amount, date, type')
+
+        if (error) {
+          setStorageError(`기존 내역을 가져오지 못했어요: ${error.message}`)
+          return
+        }
+        if (!data || data.length !== rows.length) {
+          setStorageError('가져온 내역을 확인하지 못했어요. 브라우저에 남은 기록은 유지됩니다.')
+          return
+        }
+
+        setTransactions((current) => [...data.map(toTransaction), ...current])
+        setLegacyTransactions([])
+        setStorageError('')
+        try {
+          localStorage.removeItem(LEGACY_STORAGE_KEY)
+        } catch {
+          setStorageError('내역은 가져왔지만 이 브라우저에 남은 이전 기록을 삭제하지 못했어요.')
+        }
+      } catch (error) {
+        setStorageError(error instanceof Error ? `기존 내역을 가져오지 못했어요: ${error.message}` : '기존 내역을 가져오지 못했어요.')
+      } finally {
+        setIsImportingLegacy(false)
+      }
+    })()
+  }
+
+  async function signOut() {
+    if (!supabase) return
+    try {
+      const { error } = await supabase.auth.signOut()
+      if (error) setStorageError(`로그아웃하지 못했어요: ${error.message}`)
+    } catch (error) {
+      setStorageError(error instanceof Error ? `로그아웃하지 못했어요: ${error.message}` : '로그아웃하지 못했어요.')
+    }
+  }
+
+  if (authLoading) {
+    return <main className="auth-loading" role="status">계정 정보를 확인하고 있어요...</main>
+  }
+
+  if (!session) {
+    return <AuthPage initialError={authError} />
+  }
+
+  if (transactionsLoading) {
+    return <main className="auth-loading" role="status">나의 가계부를 불러오고 있어요...</main>
+  }
+
+  const displayName = typeof session.user.user_metadata.display_name === 'string'
+    ? session.user.user_metadata.display_name
+    : session.user.email?.split('@')[0] ?? '내 계정'
 
   return (
     <AppLayout
+      userName={displayName}
+      userEmail={session.user.email ?? ''}
+      onLogout={signOut}
+      legacyTransactions={legacyTransactions}
+      onImportLegacy={importLegacyTransactions}
+      isImportingLegacy={isImportingLegacy}
       monthLabel={monthLabel}
       changeMonth={changeMonth}
       openModal={() => setIsModalOpen(true)}
@@ -643,6 +909,12 @@ function App() {
 }
 
 function AppLayout({
+  userName,
+  userEmail,
+  onLogout,
+  legacyTransactions,
+  onImportLegacy,
+  isImportingLegacy,
   monthLabel,
   changeMonth,
   openModal,
@@ -660,6 +932,12 @@ function AppLayout({
   setNewType,
   today,
 }: {
+  userName: string
+  userEmail: string
+  onLogout: () => void
+  legacyTransactions: Transaction[]
+  onImportLegacy: () => void
+  isImportingLegacy: boolean
   monthLabel: string
   changeMonth: (offset: number) => void
   openModal: () => void
@@ -707,22 +985,36 @@ function AppLayout({
             <p className="tip-copy">작은 기록이 모여<br />건강한 소비 습관이 돼요.</p>
             <button type="button" className="tip-button" onClick={openModal}>내역 추가하기 <span>→</span></button>
           </div>
-          <button type="button" className="profile-button">
-            <span className="avatar">나</span>
-            <span className="profile-copy"><strong>나의 가계부</strong><small>개인 계정</small></span>
-            <Icon name="dots" size={18} />
-          </button>
+          <div className="profile-button">
+            <span className="avatar">{userName.slice(0, 1)}</span>
+            <span className="profile-copy"><strong>{userName}</strong><small>{userEmail}</small></span>
+          </div>
         </div>
       </aside>
 
       <main className="main-content" id="dashboard">
         <header className="topbar">
           <div className="breadcrumb">나의 공간 <span>/</span> <strong>{pageTitle}</strong></div>
-          <div className="topbar-date"><span className="status-dot" /> 나의 소비 기록</div>
+          <div className="topbar-account">
+            <span className="topbar-date"><span className="status-dot" /> 나의 소비 기록</span>
+            <span className="account-email">{userEmail}</span>
+            <button type="button" className="logout-button" onClick={onLogout}>로그아웃</button>
+          </div>
         </header>
 
         <div className="page-content">
           {storageError && <p className="storage-alert" role="status">{storageError}</p>}
+          {legacyTransactions.length > 0 && (
+            <section className="legacy-import" aria-live="polite">
+              <div>
+                <strong>이전 브라우저 기록 {legacyTransactions.length}건을 찾았어요</strong>
+                <p>현재 계정으로 가져오면 이 계정에서만 확인할 수 있어요. 가져온 뒤 브라우저의 이전 기록은 삭제됩니다.</p>
+              </div>
+              <button type="button" className="legacy-import-button" onClick={onImportLegacy} disabled={isImportingLegacy}>
+                {isImportingLegacy ? '가져오는 중...' : '내 계정으로 가져오기'}
+              </button>
+            </section>
+          )}
           <Routes>
             <Route path="/" element={<DashboardPage monthLabel={monthLabel} onChangeMonth={changeMonth} onAdd={openModal} summary={summary} weeklyTotals={weeklyTotals} categories={categories} expenses={expenses} transactions={transactions} onDelete={onDelete} />} />
             <Route path="/transactions" element={<TransactionsPage monthLabel={monthLabel} onChangeMonth={changeMonth} onAdd={openModal} transactions={transactions} onDelete={onDelete} />} />

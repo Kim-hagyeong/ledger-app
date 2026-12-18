@@ -1,32 +1,27 @@
-# React + TypeScript + Vite
+# 하루가계부
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Supabase 계정으로 로그인해 사용자별 가계부를 관리하는 React + Vite 앱입니다. 거래 내역은 Supabase에 저장되며, Row Level Security 정책으로 각 사용자는 자신의 내역만 조회·추가·삭제할 수 있습니다.
 
-Currently, two official plugins are available:
+## 로컬 실행
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+1. 의존성을 설치합니다.
+   ```sh
+   npm install
+   ```
+2. `.env.example`을 `.env.local`로 복사하고 Supabase 프로젝트의 URL과 anon/publishable key를 입력합니다.
+   ```dotenv
+   VITE_SUPABASE_URL=https://your-project.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
+   ```
+   `service_role` 키는 브라우저 앱에 절대 넣지 마세요.
+3. Supabase 대시보드의 SQL Editor에서 [거래 테이블 마이그레이션](./supabase/migrations/20261217000000_create_transactions.sql)을 실행합니다.
+4. `npm run dev`를 실행하고 안내된 로컬 주소를 엽니다.
 
-## React Compiler
+Supabase Auth의 이메일 확인이 켜져 있으면 가입 확인 메일을 인증한 뒤 로그인할 수 있습니다. Supabase Auth URL 설정에 로컬 앱 주소를 추가해 주세요.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## 확인 명령
 
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+npm run build
+npm run lint
 ```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
