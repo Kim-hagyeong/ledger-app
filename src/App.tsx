@@ -435,7 +435,7 @@ function DashboardPage({
 }) {
   return (
     <>
-      <PageHeading eyebrow="MY MONEY, MY WAY" title={<>좋은 아침이에요 <span className="wave">✦</span></>} subtitle="오늘도 차근차근, 나의 소비를 살펴봐요." monthLabel={monthLabel} onChangeMonth={onChangeMonth} onAdd={onAdd} />
+      <PageHeading eyebrow="MY MONEY, MY WAY" title={<>좋은 아침이에요 <span className="wave"></span></>} subtitle="오늘도 차근차근, 나의 소비를 살펴봐요." monthLabel={monthLabel} onChangeMonth={onChangeMonth} onAdd={onAdd} />
       <SummaryCards {...summary} />
       <section className="insights-grid">
         <WeeklyChart weeklyTotals={weeklyTotals} />
